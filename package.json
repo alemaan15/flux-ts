@@ -1,30 +1,47 @@
 {
-  "name": "mcp-flux",
+  "name": "flux-ts",
   "version": "0.1.0",
-  "description": "Servidor MCP para generar imágenes con FLUX (Black Forest Labs) desde Claude y otros agentes",
-  "main": "dist/index.js",
+  "description": "Unofficial TypeScript SDK for the FLUX API by Black Forest Labs",
   "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest"
+    "test": "vitest",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
-    "mcp",
     "flux",
     "black-forest-labs",
+    "bfl",
+    "sdk",
+    "image-generation",
     "ai",
-    "image-generation"
+    "typescript"
   ],
   "author": "Adrián Hernández Monterroso",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alemaan15/flux-ts"
+  },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "zod": "^4.6.7"
+    "...": "deja las tuyas"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "...": "deja las tuyas"
   }
 }
