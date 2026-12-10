@@ -26,7 +26,7 @@ export interface FluxErrorOptions {
  */
 export class FluxError extends Error {
     readonly code: FluxErrorCode;
-    readonly retryable: boolean
+    readonly retryable: boolean;
     readonly httpStatus?: number;
     readonly jobStatus?: JobStatus;
     readonly jobId?: string;

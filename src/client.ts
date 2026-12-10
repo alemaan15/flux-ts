@@ -62,13 +62,13 @@ export class Flux {
 
             if (res.status === "Ready") {
                 if (!res.result) {
-                    throw new FluxError(`Job ${job.id} is Ready but returned no result.`, { code: "generation_error", jobId: job.id });
+                    throw new FluxError(`Job ${job.id} is Ready but returned no result.`, { code: "generation_error", jobStatus: res.status, jobId: job.id });
                 }
                 return res.result;
             }
 
             if (!IN_PROGRESS.includes(res.status)) {
-                throw new FluxError(`Generation stopped with status "${res.status}".`, { code: "generation_error", jobId: job.id });
+                throw new FluxError(`Generation stopped with status "${res.status}".`, { code: "generation_error", jobStatus: res.status, jobId: job.id });
             }
 
             await sleep(pollIntervalMs);
