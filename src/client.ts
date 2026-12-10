@@ -1,0 +1,133 @@
+// src/client.ts
+import type {
+    GenerateParams,
+    GenerationResult,
+    JobStatus,
+    ResultResponse,
+    SubmitResponse,
+} from "./types.js";
+
+const BASE_URL = "https://api.bfl.ai/v1";
+
+/** Estados que significan "sigo trabajando" (según la API reference). */
+const IN_PROGRESS: JobStatus[] = ["Pending", "Reasoning", "Generating"];
+
+/** Opciones al crear el cliente. */
+export interface FluxOptions {
+    apiKey?: string;
+}
+
+/** Opciones de generate(): los parámetros de la imagen + opciones del SDK. */
+export interface GenerateOptions extends GenerateParams {
+    /** Modelo a usar. Es la última parte de la URL del endpoint. */
+    model?: string;
+    /** Cada cuánto preguntar si está lista. */
+    pollIntervalMs?: number;
+    /** Tiempo máximo de espera antes de rendirse. */
+    timeoutMs?: number;
+}
+
+/** Error propio del SDK, para distinguirlo de cualquier otro error. */
+export class FluxError extends Error {
+    constructor(
+        message: string,
+        public readonly status?: JobStatus | number,
+    ) {
+        super(message);
+        this.name = "FluxError";
+    }
+}
+
+export class Flux {
+    private readonly apiKey: string;
+
+    constructor(options: FluxOptions = {}) {
+        const apiKey = options.apiKey ?? process.env.BFL_API_KEY;
+        if (!apiKey) {
+            throw new FluxError(
+                "No API key found. Pass { apiKey } or set the BFL_API_KEY environment variable.",
+            );
+        }
+        this.apiKey = apiKey;
+    }
+
+    /** Pide una imagen y espera a que esté lista. */
+    async generate(options: GenerateOptions): Promise<GenerationResult> {
+        const {
+            model = "flux-2-flex",
+            pollIntervalMs = 500,
+            timeoutMs = 120_000,
+            ...params
+        } = options;
+
+        // 1. Pedir la imagen (el POST del script)
+        const job = await this.submit(model, params);
+
+        // 2. Preguntar en bucle (el while del script), pero con tiempo máximo
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            const res = await this.getResult(job.polling_url);
+
+            if (res.status === "Ready") {
+                if (!res.result) {
+                    throw new FluxError(`Job ${job.id} is Ready but returned no result.`, res.status);
+                }
+                return res.result;
+            }
+
+            if (!IN_PROGRESS.includes(res.status)) {
+                throw new FluxError(`Generation stopped with status "${res.status}".`, res.status);
+            }
+
+            await sleep(pollIntervalMs);
+        }
+
+        throw new FluxError(`Timed out after ${timeoutMs} ms waiting for job ${job.id}.`);
+    }
+
+    private submit(model: string, params: GenerateParams): Promise<SubmitResponse> {
+        return this.request<SubmitResponse>(`${BASE_URL}/${model}`, {
+            method: "POST",
+            body: JSON.stringify(params),
+        });
+    }
+
+    private getResult(pollingUrl: string): Promise<ResultResponse> {
+        return this.request<ResultResponse>(pollingUrl, { method: "GET" });
+    }
+
+    /** Única función que habla con la API: cabeceras, errores HTTP y JSON. */
+    private async request<T>(url: string, init: RequestInit): Promise<T> {
+        const response = await fetch(url, {
+            ...init,
+            headers: {
+                accept: "application/json",
+                "Content-Type": "application/json",
+                "x-key": this.apiKey,
+            },
+        });
+
+        const text = await response.text();
+
+        if (!response.ok) {
+            throw new FluxError(
+                `BFL API returned HTTP ${response.status}: ${text.slice(0, 200)}`,
+                response.status,
+            );
+        }
+
+        try {
+            return JSON.parse(text) as T;
+        } catch {
+            // Por ejemplo, la página HTML de un error 502 de la que avisaba el script
+            throw new FluxError(
+                `BFL API returned a non-JSON response (HTTP ${response.status}).`,
+                response.status,
+            );
+        }
+    }
+}
+
+function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}

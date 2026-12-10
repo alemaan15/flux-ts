@@ -38,10 +38,9 @@
     "type": "git",
     "url": "https://github.com/alemaan15/flux-ts"
   },
-  "dependencies": {
-    "...": "deja las tuyas"
-  },
   "devDependencies": {
-    "...": "deja las tuyas"
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
