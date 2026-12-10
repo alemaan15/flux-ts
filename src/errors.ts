@@ -44,3 +44,14 @@ export class FluxError extends Error {
         this.jobId = options.jobId;
     }
 }
+
+/** The API key is missing, invalid, or lacks permission. Not retryable: fix the key. */
+export class FluxAuthenticationError extends FluxError {
+    constructor(message: string, options: { httpStatus?: number } = {}) {
+        super(message, {
+            code: "authentication_error",
+            retryable: false,
+            httpStatus: options.httpStatus,
+        });
+    }
+}

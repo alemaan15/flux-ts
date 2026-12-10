@@ -7,7 +7,7 @@ import type {
     SubmitResponse,
 } from "./types.js";
 
-import { FluxError } from "./errors.js";
+import { FluxAuthenticationError, FluxError } from "./errors.js";
 
 const BASE_URL = "https://api.bfl.ai/v1";
 
@@ -35,9 +35,8 @@ export class Flux {
     constructor(options: FluxOptions = {}) {
         const apiKey = options.apiKey ?? process.env.BFL_API_KEY;
         if (!apiKey) {
-            throw new FluxError(
+            throw new FluxAuthenticationError(
                 "No API key provided. Pass it in the constructor or set the BFL_API_KEY environment variable.",
-                { code: "authentication_error" }
             );
         }
         this.apiKey = apiKey;
