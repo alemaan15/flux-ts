@@ -93,7 +93,7 @@ export class FluxServerError extends FluxError {
  * Turns an HTTP error response from the BFL API into the matching error class.
  * Internal helper: not exported from index.ts.
  */
-export function errorFromResponse(httpStatus: number, message: string): FluxError {
+export function createErrorFromResponse(httpStatus: number, message: string): FluxError {
     if (httpStatus === 401 || httpStatus === 403) {
         return new FluxAuthenticationError(message, { httpStatus });
     }

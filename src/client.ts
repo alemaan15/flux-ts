@@ -7,7 +7,7 @@ import type {
     SubmitResponse,
 } from "./types.js";
 
-import { FluxAuthenticationError, FluxError } from "./errors.js";
+import { createErrorFromResponse, FluxAuthenticationError, FluxError } from "./errors.js";
 
 const BASE_URL = "https://api.bfl.ai/v1";
 
@@ -101,7 +101,7 @@ export class Flux {
         const text = await response.text();
 
         if (!response.ok) {
-            throw errorFromResponse(
+            throw createErrorFromResponse(
                 response.status,
                 `BFL API returned HTTP ${response.status}: ${text.slice(0, 200)}`,
             );
