@@ -89,6 +89,17 @@ export class FluxServerError extends FluxError {
     }
 }
 
+/** The request never reached BFL (no internet, DNS failure...). Retryable. */
+export class FluxConnectionError extends FluxError {
+    constructor(message: string, options: { cause?: unknown } = {}) {
+        super(message, {
+            code: "connection_error",
+            retryable: true,
+            cause: options.cause,
+        });
+    }
+}
+
 /**
  * Turns an HTTP error response from the BFL API into the matching error class.
  * Internal helper: not exported from index.ts.

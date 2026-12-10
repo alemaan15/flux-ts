@@ -7,7 +7,7 @@ import type {
     SubmitResponse,
 } from "./types.js";
 
-import { createErrorFromResponse, FluxAuthenticationError, FluxError, FluxServerError } from "./errors.js";
+import { createErrorFromResponse, FluxAuthenticationError, FluxConnectionError, FluxError, FluxServerError } from "./errors.js";
 
 const BASE_URL = "https://api.bfl.ai/v1";
 
@@ -89,14 +89,22 @@ export class Flux {
 
     /** Única función que habla con la API: cabeceras, errores HTTP y JSON. */
     private async request<T>(url: string, init: RequestInit): Promise<T> {
-        const response = await fetch(url, {
-            ...init,
-            headers: {
-                accept: "application/json",
-                "Content-Type": "application/json",
-                "x-key": this.apiKey,
-            },
-        });
+        let response: Response;
+        try {
+            response = await fetch(url, {
+                ...init,
+                headers: {
+                    accept: "application/json",
+                    "Content-Type": "application/json",
+                    "x-key": this.apiKey,
+                },
+            });
+        } catch (err) {
+            throw new FluxConnectionError(
+                `Could not reach the BFL API at ${url}. Check your internet connection.`,
+                { cause: err },
+            );
+        }
 
         const text = await response.text();
 

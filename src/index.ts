@@ -5,6 +5,7 @@ export {
     FluxInsufficientCreditsError,
     FluxRateLimitError,
     FluxServerError,
+    FluxConnectionError,
 } from "./errors.js";
 export type { FluxOptions, GenerateOptions } from "./client.js";
 export type * from "./types.js";
