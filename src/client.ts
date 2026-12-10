@@ -36,7 +36,8 @@ export class Flux {
         const apiKey = options.apiKey ?? process.env.BFL_API_KEY;
         if (!apiKey) {
             throw new FluxError(
-                "No API key found. Pass { apiKey } or set the BFL_API_KEY environment variable.",
+                "No API key provided. Pass it in the constructor or set the BFL_API_KEY environment variable.",
+                { code: "authentication_error" }
             );
         }
         this.apiKey = apiKey;
@@ -61,19 +62,19 @@ export class Flux {
 
             if (res.status === "Ready") {
                 if (!res.result) {
-                    throw new FluxError(`Job ${job.id} is Ready but returned no result.`, res.status);
+                    throw new FluxError(`Job ${job.id} is Ready but returned no result.`, { code: "generation_error", jobId: job.id });
                 }
                 return res.result;
             }
 
             if (!IN_PROGRESS.includes(res.status)) {
-                throw new FluxError(`Generation stopped with status "${res.status}".`, res.status);
+                throw new FluxError(`Generation stopped with status "${res.status}".`, { code: "generation_error", jobId: job.id });
             }
 
             await sleep(pollIntervalMs);
         }
 
-        throw new FluxError(`Timed out after ${timeoutMs} ms waiting for job ${job.id}.`);
+        throw new FluxError(`Timed out after ${timeoutMs} ms waiting for job ${job.id}.`, { code: "timeout_error", jobId: job.id });
     }
 
     private submit(model: string, params: GenerateParams): Promise<SubmitResponse> {
@@ -103,7 +104,7 @@ export class Flux {
         if (!response.ok) {
             throw new FluxError(
                 `BFL API returned HTTP ${response.status}: ${text.slice(0, 200)}`,
-                response.status,
+                { code: "server_error", httpStatus: response.status }
             );
         }
 
@@ -113,7 +114,7 @@ export class Flux {
             // Por ejemplo, la página HTML de un error 502 de la que avisaba el script
             throw new FluxError(
                 `BFL API returned a non-JSON response (HTTP ${response.status}).`,
-                response.status,
+                { code: "server_error", httpStatus: response.status }
             );
         }
     }
