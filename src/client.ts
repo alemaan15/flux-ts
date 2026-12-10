@@ -7,7 +7,7 @@ import type {
     SubmitResponse,
 } from "./types.js";
 
-import { createErrorFromResponse, FluxAuthenticationError, FluxError } from "./errors.js";
+import { createErrorFromResponse, FluxAuthenticationError, FluxError, FluxServerError } from "./errors.js";
 
 const BASE_URL = "https://api.bfl.ai/v1";
 
@@ -111,9 +111,9 @@ export class Flux {
             return JSON.parse(text) as T;
         } catch {
             // Por ejemplo, la página HTML de un error 502 de la que avisaba el script
-            throw new FluxError(
+            throw new FluxServerError(
                 `BFL API returned a non-JSON response (HTTP ${response.status}).`,
-                { code: "server_error", httpStatus: response.status }
+                { httpStatus: response.status }
             );
         }
     }
