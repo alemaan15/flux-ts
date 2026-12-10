@@ -55,3 +55,36 @@ export class FluxAuthenticationError extends FluxError {
         });
     }
 }
+
+/** HTTP 402: the account has run out of credits. Not retryable: add credits first. */
+export class FluxInsufficientCreditsError extends FluxError {
+    constructor(message: string, options: { httpStatus?: number } = {}) {
+        super(message, {
+            code: "insufficient_credits",
+            retryable: false,
+            httpStatus: options.httpStatus,
+        });
+    }
+}
+
+/** HTTP 429: too many requests at once. Retryable: wait a moment and try again. */
+export class FluxRateLimitError extends FluxError {
+    constructor(message: string, options: { httpStatus?: number } = {}) {
+        super(message, {
+            code: "rate_limit_error",
+            retryable: true,
+            httpStatus: options.httpStatus,
+        });
+    }
+}
+
+/** HTTP 5xx: BFL failed or is overloaded. Retryable: usually temporary. */
+export class FluxServerError extends FluxError {
+    constructor(message: string, options: { httpStatus?: number } = {}) {
+        super(message, {
+            code: "server_error",
+            retryable: true,
+            httpStatus: options.httpStatus,
+        });
+    }
+}
