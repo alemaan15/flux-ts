@@ -7,6 +7,8 @@ import type {
     SubmitResponse,
 } from "./types.js";
 
+import { FluxError } from "./errors.js";
+
 const BASE_URL = "https://api.bfl.ai/v1";
 
 /** Estados que significan "sigo trabajando" (según la API reference). */
@@ -25,17 +27,6 @@ export interface GenerateOptions extends GenerateParams {
     pollIntervalMs?: number;
     /** Tiempo máximo de espera antes de rendirse. */
     timeoutMs?: number;
-}
-
-/** Error propio del SDK, para distinguirlo de cualquier otro error. */
-export class FluxError extends Error {
-    constructor(
-        message: string,
-        public readonly status?: JobStatus | number,
-    ) {
-        super(message);
-        this.name = "FluxError";
-    }
 }
 
 export class Flux {
