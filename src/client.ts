@@ -101,9 +101,9 @@ export class Flux {
         const text = await response.text();
 
         if (!response.ok) {
-            throw new FluxError(
+            throw errorFromResponse(
+                response.status,
                 `BFL API returned HTTP ${response.status}: ${text.slice(0, 200)}`,
-                { code: "server_error", httpStatus: response.status }
             );
         }
 

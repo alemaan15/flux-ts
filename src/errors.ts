@@ -88,3 +88,24 @@ export class FluxServerError extends FluxError {
         });
     }
 }
+
+/**
+ * Turns an HTTP error response from the BFL API into the matching error class.
+ * Internal helper: not exported from index.ts.
+ */
+export function errorFromResponse(httpStatus: number, message: string): FluxError {
+    if (httpStatus === 401 || httpStatus === 403) {
+        return new FluxAuthenticationError(message, { httpStatus });
+    }
+    if (httpStatus === 402) {
+        return new FluxInsufficientCreditsError(message, { httpStatus });
+    }
+    if (httpStatus === 429) {
+        return new FluxRateLimitError(message, { httpStatus });
+    }
+    if (httpStatus >= 500) {
+        return new FluxServerError(message, { httpStatus });
+    }
+    // Any other 4xx (400, 422...): the request itself is wrong.
+    return new FluxError(message, { code: "validation_error", httpStatus });
+}
