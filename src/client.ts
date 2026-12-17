@@ -1,4 +1,3 @@
-// src/client.ts
 import type {
     CreditsResponse,
     GeneratedImage,
@@ -22,10 +21,10 @@ import {
 
 const BASE_URL = "https://api.bfl.ai/v1";
 
-/** Estados que significan "sigo trabajando" (según la API reference). */
+/** Job statuses that mean "still working" (from the API reference). */
 const IN_PROGRESS: JobStatus[] = ["Pending", "Reasoning", "Generating"];
 
-/** Opciones al crear el cliente. */
+/** Options for `new Flux()`. */
 export interface FluxOptions {
     apiKey?: string;
     /**
@@ -39,15 +38,15 @@ export interface FluxOptions {
 const RETRY_BASE_DELAY_MS = 500;
 const RETRY_MAX_DELAY_MS = 8_000;
 
-/** Opciones de generate(): los parámetros de la imagen + opciones del SDK. */
+/** Options for generate(): the image parameters plus the SDK's own options. */
 export interface GenerateOptions extends GenerateParams {
-    /** Modelo a usar. Es la última parte de la URL del endpoint. */
+    /** The model to use: the last part of its endpoint URL. Default: "flux-2-flex". */
     model?: string;
-    /** Cada cuánto preguntar si está lista. */
+    /** How often to ask whether the image is ready, in ms. Default: 500. */
     pollIntervalMs?: number;
-    /** Tiempo máximo de espera antes de rendirse. */
+    /** How long to wait for the image before throwing FluxTimeoutError, in ms. Default: 120000. */
     timeoutMs?: number;
-    /** Para cancelar la espera desde fuera, por ejemplo con un AbortController. */
+    /** Aborts the wait (e.g. from an AbortController). generate() then throws FluxAbortError. */
     signal?: AbortSignal;
 }
 
@@ -71,7 +70,7 @@ export class Flux {
         this.maxRetries = maxRetries;
     }
 
-    /** Pide una imagen y espera a que esté lista. */
+    /** Submits an image job and waits until the image is ready. */
     async generate(options: GenerateOptions): Promise<GeneratedImage> {
         const {
             model = "flux-2-flex",
@@ -87,7 +86,7 @@ export class Flux {
             });
         }
 
-        // 1. Pedir la imagen (el POST del script)
+        // 1. Submit the job
         let job: SubmitResponse;
         try {
             job = await this.submit(model, params, signal);
@@ -101,8 +100,8 @@ export class Flux {
             throw err;
         }
 
-        // 2. Preguntar en bucle hasta que termine, se cancele o se acabe el tiempo.
-        //    Un solo AbortSignal corta tanto la petición en curso como la espera entre peticiones.
+        // 2. Poll until the job finishes, is aborted or times out.
+        //    One AbortSignal cuts both the request in flight and the wait between requests.
         const timeoutSignal = AbortSignal.timeout(timeoutMs);
         const pollSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
         try {
@@ -204,7 +203,7 @@ export class Flux {
         }
     }
 
-    /** Única función que habla con la API: cabeceras, errores HTTP y JSON. */
+    /** The only place that talks to the API: headers, HTTP errors and JSON parsing. */
     private async request<T>(url: string, init: RequestInit): Promise<T> {
         let response: Response;
         try {
@@ -247,7 +246,7 @@ export class Flux {
         try {
             return JSON.parse(text) as T;
         } catch {
-            // Por ejemplo, la página HTML de un error 502 de la que avisaba el script
+            // For example, the HTML page of a 502 error from a proxy in front of the API
             throw new FluxServerError(
                 `BFL API returned a non-JSON response (HTTP ${response.status}).`,
                 { httpStatus: response.status }

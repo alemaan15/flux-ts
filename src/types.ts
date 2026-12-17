@@ -1,11 +1,11 @@
-// 1. Lo que envías al pedir una imagen
+/** Image parameters sent when submitting a job. */
 export interface GenerateParams {
     prompt?: string,
     width?: number,
     height?: number
 }
 
-// 2. Lo que responde el POST
+/** Response of the submit request (POST /v1/<model>). */
 export interface SubmitResponse {
     id: string,
     polling_url: string,
@@ -25,7 +25,7 @@ export type JobStatus =
     | "Ready"
     | "Error";
 
-// 3. Lo que responde cada GET del polling
+/** The generated image, as returned in a "Ready" polling response. */
 export interface GenerationResult {
     sample: string,
     prompt: string,
@@ -55,18 +55,18 @@ export interface ResultResponse {
     id: string;
     status: JobStatus;
 
-    /** Solo tiene contenido cuando status es "Ready". */
+    /** Only set when status is "Ready". */
     result?: GenerationResult | null;
 
-    /** Progreso de la generación (número), o null si no se informa. */
+    /** Generation progress, or null when the API doesn't report it. */
     progress?: number | null;
 
-    /** Información extra, por ejemplo sobre errores. Forma libre. */
+    /** Extra information, e.g. "Moderation Reasons". Free-form. */
     details?: Record<string, unknown> | null;
 
-    /** Vista previa mientras se genera. Forma libre. */
+    /** Preview while generating. Free-form. */
     preview?: Record<string, unknown> | null;
 
-    /** Coste final en créditos, cuando la API lo incluye. */
+    /** Settled cost in credits, when the API includes it. */
     cost?: number;
 }
