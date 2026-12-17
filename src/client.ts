@@ -1,7 +1,8 @@
 // src/client.ts
 import type {
+    CreditsResponse,
+    GeneratedImage,
     GenerateParams,
-    GenerationResult,
     JobStatus,
     ResultResponse,
     SubmitResponse,
@@ -71,7 +72,7 @@ export class Flux {
     }
 
     /** Pide una imagen y espera a que esté lista. */
-    async generate(options: GenerateOptions): Promise<GenerationResult> {
+    async generate(options: GenerateOptions): Promise<GeneratedImage> {
         const {
             model = "flux-2-flex",
             pollIntervalMs = 500,
@@ -109,7 +110,7 @@ export class Flux {
                 const res = await this.getResult(job.polling_url, pollSignal);
 
                 if (res.status === "Ready" && res.result) {
-                    return res.result;
+                    return { ...res.result, id: job.id, cost: res.cost ?? job.cost };
                 }
 
                 if (!IN_PROGRESS.includes(res.status)) {
@@ -132,6 +133,27 @@ export class Flux {
                     `Timed out after ${timeoutMs} ms waiting for job ${job.id}. The job is still running: use pollingUrl to fetch the result later.`,
                     { jobId: job.id, pollingUrl: job.polling_url },
                 );
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * Current credit balance of the account (GET /v1/credits).
+     * Useful to check before a batch of generations, since BFL publishes no way to price a job in advance.
+     */
+    async getCredits(options: { signal?: AbortSignal } = {}): Promise<number> {
+        const { signal } = options;
+        try {
+            const res = await this.withRetries(
+                () => this.request<CreditsResponse>(`${BASE_URL}/credits`, { method: "GET", signal }),
+                () => true,
+                signal,
+            );
+            return res.credits;
+        } catch (err) {
+            if (!(err instanceof FluxError) && signal?.aborted) {
+                throw new FluxAbortError("getCredits() was aborted.", { cause: signal.reason });
             }
             throw err;
         }

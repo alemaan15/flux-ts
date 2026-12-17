@@ -33,6 +33,24 @@ export interface GenerationResult {
     start_time: number
 }
 
+/** What generate() returns: the API's result plus the job id and what it cost. */
+export interface GeneratedImage extends GenerationResult {
+    /** The job id, useful for logs and support. */
+    id: string;
+    /**
+     * Cost in credits (1 credit = 0.01 USD, per BFL's pricing page).
+     * The settled cost from the final poll when the API sends one, otherwise the cost
+     * reported when the job was submitted.
+     */
+    cost: number;
+}
+
+/** Response of GET /v1/credits. */
+export interface CreditsResponse {
+    /** Current credit balance of the account. */
+    credits: number;
+}
+
 export interface ResultResponse {
     id: string;
     status: JobStatus;
