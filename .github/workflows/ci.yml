@@ -21,6 +21,10 @@ on:
       - "tsconfig*.json"
       - ".github/workflows/ci.yml"
 
+# The workflow only reads the code: give its GitHub token read-only access.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Typecheck, test and build (Node ${{ matrix.node }})
