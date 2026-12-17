@@ -119,6 +119,33 @@ export class FluxTimeoutError extends FluxError {
 }
 
 /**
+ * BFL's content filter blocked the job. Not retryable: the same prompt will be blocked again.
+ * `stage` says what was blocked: "request" (your prompt or input image) or "content" (the generated image).
+ */
+export class FluxModerationError extends FluxError {
+    readonly stage: "request" | "content";
+    readonly reasons: string[];
+
+    constructor(
+        message: string,
+        options: {
+            jobId: string;
+            jobStatus: "Request Moderated" | "Content Moderated";
+            reasons: string[];
+        },
+    ) {
+        super(message, {
+            code: "moderation_error",
+            retryable: false,
+            jobId: options.jobId,
+            jobStatus: options.jobStatus,
+        });
+        this.stage = options.jobStatus === "Request Moderated" ? "request" : "content";
+        this.reasons = options.reasons;
+    }
+}
+
+/**
  * Turns an HTTP error response from the BFL API into the matching error class.
  * Internal helper: not exported from index.ts.
  */
