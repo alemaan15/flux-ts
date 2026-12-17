@@ -1,0 +1,67 @@
+name: CI
+
+# Runs only when a push or pull request changes code, tests or config.
+# Changes to README.md or research/ alone don't start it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "test/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "test/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - ".github/workflows/ci.yml"
+
+jobs:
+  test:
+    name: Typecheck, test and build (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Vitest 5 needs Node >= 22.12, so the test suite runs on 22 and 24.
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  node-20-smoke:
+    # package.json promises Node >= 20.3. Vitest cannot run there, so build on a
+    # newer Node and check that the compiled SDK at least loads and works on Node 20.
+    name: Smoke test on Node 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: Load the built SDK on Node 20
+        run: |
+          node --input-type=module -e "
+            import { Flux, FluxError } from './dist/index.js';
+            const flux = new Flux({ apiKey: 'not-a-real-key' });
+            if (typeof flux.generate !== 'function') throw new Error('generate() missing');
+            if (typeof AbortSignal.any !== 'function') throw new Error('AbortSignal.any missing');
+            console.log('flux-ts loads on Node', process.version);
+          "
