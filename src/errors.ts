@@ -1,4 +1,4 @@
-import type { JobStatus } from "./types.js";
+import type { JobStatus, ResultResponse } from "./types.js";
 
 export type FluxErrorCode =
     | "authentication_error"
@@ -143,6 +143,51 @@ export class FluxModerationError extends FluxError {
         this.stage = options.jobStatus === "Request Moderated" ? "request" : "content";
         this.reasons = options.reasons;
     }
+}
+
+/** The job failed on BFL's side (status "Error", "Task not found", etc.). Check `jobStatus` for details. */
+export class FluxGenerationError extends FluxError {
+    constructor(message: string, options: { jobId: string; jobStatus: JobStatus }) {
+        super(message, {
+            code: "generation_error",
+            // Retrying means running (and paying for) a new job: the user decides, not the SDK.
+            retryable: false,
+            jobId: options.jobId,
+            jobStatus: options.jobStatus,
+        });
+    }
+}
+
+/**
+ * Turns a finished-but-failed polling response into the matching error class.
+ * Internal helper: not exported from index.ts.
+ */
+export function createErrorFromJobStatus(res: ResultResponse, jobId: string): FluxError {
+    if (res.status === "Request Moderated" || res.status === "Content Moderated") {
+        const reasons = readModerationReasons(res.details);
+        const what = res.status === "Request Moderated" ? "your prompt or input image" : "the generated image";
+        const why = reasons.length > 0 ? ` Reasons: ${reasons.join(", ")}.` : "";
+        return new FluxModerationError(
+            `BFL's content filter blocked ${what} (job ${jobId}).${why} Change the prompt and try again.`,
+            { jobId, jobStatus: res.status, reasons },
+        );
+    }
+    if (res.status === "Ready") {
+        return new FluxGenerationError(
+            `Job ${jobId} is Ready but the API returned no result.`,
+            { jobId, jobStatus: res.status },
+        );
+    }
+    return new FluxGenerationError(
+        `Generation stopped with status "${res.status}" (job ${jobId}).`,
+        { jobId, jobStatus: res.status },
+    );
+}
+
+/** Reads `details["Moderation Reasons"]`, which the API documents as an array of strings. */
+function readModerationReasons(details: ResultResponse["details"]): string[] {
+    const reasons = details?.["Moderation Reasons"];
+    return Array.isArray(reasons) ? reasons.filter((r): r is string => typeof r === "string") : [];
 }
 
 /**

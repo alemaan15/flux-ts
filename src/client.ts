@@ -7,7 +7,14 @@ import type {
     SubmitResponse,
 } from "./types.js";
 
-import { createErrorFromResponse, FluxAuthenticationError, FluxConnectionError, FluxError, FluxServerError, FluxTimeoutError } from "./errors.js";
+import {
+    createErrorFromJobStatus,
+    createErrorFromResponse,
+    FluxAuthenticationError,
+    FluxConnectionError,
+    FluxServerError,
+    FluxTimeoutError,
+} from "./errors.js";
 
 const BASE_URL = "https://api.bfl.ai/v1";
 
@@ -59,15 +66,12 @@ export class Flux {
         while (Date.now() < deadline) {
             const res = await this.getResult(job.polling_url);
 
-            if (res.status === "Ready") {
-                if (!res.result) {
-                    throw new FluxError(`Job ${job.id} is Ready but returned no result.`, { code: "generation_error", jobStatus: res.status, jobId: job.id });
-                }
+            if (res.status === "Ready" && res.result) {
                 return res.result;
             }
 
             if (!IN_PROGRESS.includes(res.status)) {
-                throw new FluxError(`Generation stopped with status "${res.status}".`, { code: "generation_error", jobStatus: res.status, jobId: job.id });
+                throw createErrorFromJobStatus(res, job.id);
             }
 
             await sleep(pollIntervalMs);

@@ -7,7 +7,8 @@ export {
     FluxServerError,
     FluxConnectionError,
     FluxTimeoutError,
-    FluxModerationError
+    FluxModerationError,
+    FluxGenerationError,
 } from "./errors.js";
 export type { FluxOptions, GenerateOptions } from "./client.js";
 export type * from "./types.js";
