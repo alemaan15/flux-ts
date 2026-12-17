@@ -9,7 +9,8 @@ export type FluxErrorCode =
     | "connection_error"
     | "moderation_error"
     | "generation_error"
-    | "timeout_error";
+    | "timeout_error"
+    | "aborted";
 
 export interface FluxErrorOptions {
     code: FluxErrorCode;
@@ -142,6 +143,25 @@ export class FluxModerationError extends FluxError {
         });
         this.stage = options.jobStatus === "Request Moderated" ? "request" : "content";
         this.reasons = options.reasons;
+    }
+}
+
+/**
+ * The caller cancelled generate() through its AbortSignal.
+ * If the job was already submitted it keeps running on BFL (and is billed): BFL documents no
+ * endpoint to cancel a job. `pollingUrl` is set in that case, to fetch the result later if needed.
+ */
+export class FluxAbortError extends FluxError {
+    readonly pollingUrl?: string;
+
+    constructor(message: string, options: { jobId?: string; pollingUrl?: string; cause?: unknown } = {}) {
+        super(message, {
+            code: "aborted",
+            retryable: false,
+            jobId: options.jobId,
+            cause: options.cause,
+        });
+        this.pollingUrl = options.pollingUrl;
     }
 }
 

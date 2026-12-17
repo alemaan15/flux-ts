@@ -10,6 +10,7 @@ import type {
 import {
     createErrorFromJobStatus,
     createErrorFromResponse,
+    FluxAbortError,
     FluxAuthenticationError,
     FluxConnectionError,
     FluxError,
@@ -45,6 +46,8 @@ export interface GenerateOptions extends GenerateParams {
     pollIntervalMs?: number;
     /** Tiempo máximo de espera antes de rendirse. */
     timeoutMs?: number;
+    /** Para cancelar la espera desde fuera, por ejemplo con un AbortController. */
+    signal?: AbortSignal;
 }
 
 export class Flux {
@@ -73,52 +76,88 @@ export class Flux {
             model = "flux-2-flex",
             pollIntervalMs = 500,
             timeoutMs = 120_000,
+            signal,
             ...params
         } = options;
 
-        // 1. Pedir la imagen (el POST del script)
-        const job = await this.submit(model, params);
-
-        // 2. Preguntar en bucle (el while del script), pero con tiempo máximo
-        const deadline = Date.now() + timeoutMs;
-        while (Date.now() < deadline) {
-            const res = await this.getResult(job.polling_url);
-
-            if (res.status === "Ready" && res.result) {
-                return res.result;
-            }
-
-            if (!IN_PROGRESS.includes(res.status)) {
-                throw createErrorFromJobStatus(res, job.id);
-            }
-
-            await sleep(pollIntervalMs);
+        if (signal?.aborted) {
+            throw new FluxAbortError("generate() was aborted before the job was submitted.", {
+                cause: signal.reason,
+            });
         }
 
-        throw new FluxTimeoutError(
-            `Timed out after ${timeoutMs} ms waiting for job ${job.id}. The job is still running: use pollingUrl to fetch the result later.`,
-            { jobId: job.id, pollingUrl: job.polling_url },
-        );
+        // 1. Pedir la imagen (el POST del script)
+        let job: SubmitResponse;
+        try {
+            job = await this.submit(model, params, signal);
+        } catch (err) {
+            if (!(err instanceof FluxError) && signal?.aborted) {
+                throw new FluxAbortError(
+                    "generate() was aborted while submitting the job. The job may or may not have been created.",
+                    { cause: signal.reason },
+                );
+            }
+            throw err;
+        }
+
+        // 2. Preguntar en bucle hasta que termine, se cancele o se acabe el tiempo.
+        //    Un solo AbortSignal corta tanto la petición en curso como la espera entre peticiones.
+        const timeoutSignal = AbortSignal.timeout(timeoutMs);
+        const pollSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+        try {
+            while (true) {
+                const res = await this.getResult(job.polling_url, pollSignal);
+
+                if (res.status === "Ready" && res.result) {
+                    return res.result;
+                }
+
+                if (!IN_PROGRESS.includes(res.status)) {
+                    throw createErrorFromJobStatus(res, job.id);
+                }
+
+                await sleep(pollIntervalMs, pollSignal);
+            }
+        } catch (err) {
+            // A FluxError is a real answer from the API (moderation, 402...): pass it on as is.
+            if (err instanceof FluxError) throw err;
+            if (signal?.aborted) {
+                throw new FluxAbortError(
+                    `generate() was aborted. Job ${job.id} is still running on BFL: use pollingUrl to fetch the result later.`,
+                    { jobId: job.id, pollingUrl: job.polling_url, cause: signal.reason },
+                );
+            }
+            if (timeoutSignal.aborted) {
+                throw new FluxTimeoutError(
+                    `Timed out after ${timeoutMs} ms waiting for job ${job.id}. The job is still running: use pollingUrl to fetch the result later.`,
+                    { jobId: job.id, pollingUrl: job.polling_url },
+                );
+            }
+            throw err;
+        }
     }
 
-    private submit(model: string, params: GenerateParams): Promise<SubmitResponse> {
+    private submit(model: string, params: GenerateParams, signal?: AbortSignal): Promise<SubmitResponse> {
         return this.withRetries(
             () => this.request<SubmitResponse>(`${BASE_URL}/${model}`, {
                 method: "POST",
                 body: JSON.stringify(params),
+                signal,
             }),
             // Only a 429 is safe to retry here: the API rejected the request, so no job exists.
             // After a 5xx or a dropped connection the job may already exist, and retrying
             // would create (and bill) a second one. BFL documents no idempotency key to avoid that.
             (err) => err instanceof FluxRateLimitError,
+            signal,
         );
     }
 
-    private getResult(pollingUrl: string): Promise<ResultResponse> {
+    private getResult(pollingUrl: string, signal?: AbortSignal): Promise<ResultResponse> {
         // Reading a result changes nothing on BFL's side, so any temporary error is safe to retry.
         return this.withRetries(
-            () => this.request<ResultResponse>(pollingUrl, { method: "GET" }),
+            () => this.request<ResultResponse>(pollingUrl, { method: "GET", signal }),
             () => true,
+            signal,
         );
     }
 
@@ -126,6 +165,7 @@ export class Flux {
     private async withRetries<T>(
         send: () => Promise<T>,
         isSafeToRetry: (err: FluxError) => boolean,
+        signal?: AbortSignal,
     ): Promise<T> {
         for (let attempt = 0; ; attempt++) {
             try {
@@ -137,7 +177,7 @@ export class Flux {
                     isSafeToRetry(err) &&
                     attempt < this.maxRetries;
                 if (!canRetry) throw err;
-                await sleep(backoffDelay(attempt));
+                await sleep(backoffDelay(attempt), signal);
             }
         }
     }
@@ -155,13 +195,24 @@ export class Flux {
                 },
             });
         } catch (err) {
+            // Cancelled on purpose, not a network problem: let generate() turn it into the right error.
+            if (init.signal?.aborted) throw err;
             throw new FluxConnectionError(
                 `Could not reach the BFL API at ${url}. Check your internet connection.`,
                 { cause: err },
             );
         }
 
-        const text = await response.text();
+        let text: string;
+        try {
+            text = await response.text();
+        } catch (err) {
+            if (init.signal?.aborted) throw err;
+            throw new FluxConnectionError(
+                `The connection to the BFL API dropped while reading the response from ${url}.`,
+                { cause: err },
+            );
+        }
 
         if (!response.ok) {
             throw createErrorFromResponse(
@@ -200,6 +251,18 @@ function tryParseJson(text: string): unknown {
     }
 }
 
-function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits `ms` milliseconds. Stops early, rejecting with the signal's reason, if the signal aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(signal.reason);
+        const onAbort = () => {
+            clearTimeout(timer);
+            reject(signal!.reason);
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        signal?.addEventListener("abort", onAbort, { once: true });
+    });
 }

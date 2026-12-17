@@ -1,6 +1,7 @@
 export { Flux } from "./client.js";
 export {
     FluxError,
+    FluxAbortError,
     FluxAuthenticationError,
     FluxInsufficientCreditsError,
     FluxRateLimitError,
