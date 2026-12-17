@@ -101,6 +101,24 @@ export class FluxConnectionError extends FluxError {
 }
 
 /**
+ * generate() stopped waiting, but the job is still running on BFL (and is billed).
+ * Not retryable: calling generate() again would start and pay for a new job.
+ * Use `pollingUrl` to fetch the result later instead.
+ */
+export class FluxTimeoutError extends FluxError {
+    readonly pollingUrl: string;
+
+    constructor(message: string, options: { jobId: string; pollingUrl: string }) {
+        super(message, {
+            code: "timeout_error",
+            retryable: false,
+            jobId: options.jobId,
+        });
+        this.pollingUrl = options.pollingUrl;
+    }
+}
+
+/**
  * Turns an HTTP error response from the BFL API into the matching error class.
  * Internal helper: not exported from index.ts.
  */

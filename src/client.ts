@@ -7,7 +7,7 @@ import type {
     SubmitResponse,
 } from "./types.js";
 
-import { createErrorFromResponse, FluxAuthenticationError, FluxConnectionError, FluxError, FluxServerError } from "./errors.js";
+import { createErrorFromResponse, FluxAuthenticationError, FluxConnectionError, FluxError, FluxServerError, FluxTimeoutError } from "./errors.js";
 
 const BASE_URL = "https://api.bfl.ai/v1";
 
@@ -73,7 +73,10 @@ export class Flux {
             await sleep(pollIntervalMs);
         }
 
-        throw new FluxError(`Timed out after ${timeoutMs} ms waiting for job ${job.id}.`, { code: "timeout_error", jobId: job.id });
+        throw new FluxTimeoutError(
+            `Timed out after ${timeoutMs} ms waiting for job ${job.id}. The job is still running: use pollingUrl to fetch the result later.`,
+            { jobId: job.id, pollingUrl: job.polling_url },
+        );
     }
 
     private submit(model: string, params: GenerateParams): Promise<SubmitResponse> {
