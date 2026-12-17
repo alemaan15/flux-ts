@@ -8,7 +8,9 @@ One call submits the job, waits for it and gives you the image, with typed error
 > **Unofficial.** This project is not made, endorsed or supported by Black Forest Labs.
 > For the official API reference, see [docs.bfl.ai](https://docs.bfl.ai).
 
-<!-- Demo GIF goes here -->
+![flux-ts generating an image: a few lines of code, one command, the image URL and its cost](docs/demo.gif)
+
+<sub>Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`docs/demo.tape`](docs/demo.tape), using a real API call.</sub>
 
 ## Install
 
