@@ -12,6 +12,8 @@ import {
     createErrorFromResponse,
     FluxAuthenticationError,
     FluxConnectionError,
+    FluxError,
+    FluxRateLimitError,
     FluxServerError,
     FluxTimeoutError,
 } from "./errors.js";
@@ -24,7 +26,16 @@ const IN_PROGRESS: JobStatus[] = ["Pending", "Reasoning", "Generating"];
 /** Opciones al crear el cliente. */
 export interface FluxOptions {
     apiKey?: string;
+    /**
+     * How many times to retry a request that failed for a temporary reason
+     * (rate limit, server error, network failure). Default: 2. Use 0 to disable.
+     */
+    maxRetries?: number;
 }
+
+/** Waits between retries: 0.5 s, 1 s, 2 s... capped at 8 s, with random jitter. */
+const RETRY_BASE_DELAY_MS = 500;
+const RETRY_MAX_DELAY_MS = 8_000;
 
 /** Opciones de generate(): los parámetros de la imagen + opciones del SDK. */
 export interface GenerateOptions extends GenerateParams {
@@ -38,6 +49,7 @@ export interface GenerateOptions extends GenerateParams {
 
 export class Flux {
     private readonly apiKey: string;
+    private readonly maxRetries: number;
 
     constructor(options: FluxOptions = {}) {
         const apiKey = options.apiKey ?? process.env.BFL_API_KEY;
@@ -47,6 +59,12 @@ export class Flux {
             );
         }
         this.apiKey = apiKey;
+
+        const maxRetries = options.maxRetries ?? 2;
+        if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+            throw new RangeError(`maxRetries must be a whole number >= 0, got ${maxRetries}.`);
+        }
+        this.maxRetries = maxRetries;
     }
 
     /** Pide una imagen y espera a que esté lista. */
@@ -84,14 +102,44 @@ export class Flux {
     }
 
     private submit(model: string, params: GenerateParams): Promise<SubmitResponse> {
-        return this.request<SubmitResponse>(`${BASE_URL}/${model}`, {
-            method: "POST",
-            body: JSON.stringify(params),
-        });
+        return this.withRetries(
+            () => this.request<SubmitResponse>(`${BASE_URL}/${model}`, {
+                method: "POST",
+                body: JSON.stringify(params),
+            }),
+            // Only a 429 is safe to retry here: the API rejected the request, so no job exists.
+            // After a 5xx or a dropped connection the job may already exist, and retrying
+            // would create (and bill) a second one. BFL documents no idempotency key to avoid that.
+            (err) => err instanceof FluxRateLimitError,
+        );
     }
 
     private getResult(pollingUrl: string): Promise<ResultResponse> {
-        return this.request<ResultResponse>(pollingUrl, { method: "GET" });
+        // Reading a result changes nothing on BFL's side, so any temporary error is safe to retry.
+        return this.withRetries(
+            () => this.request<ResultResponse>(pollingUrl, { method: "GET" }),
+            () => true,
+        );
+    }
+
+    /** Runs `send` and retries it with exponential backoff while the error is retryable and safe. */
+    private async withRetries<T>(
+        send: () => Promise<T>,
+        isSafeToRetry: (err: FluxError) => boolean,
+    ): Promise<T> {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await send();
+            } catch (err) {
+                const canRetry =
+                    err instanceof FluxError &&
+                    err.retryable &&
+                    isSafeToRetry(err) &&
+                    attempt < this.maxRetries;
+                if (!canRetry) throw err;
+                await sleep(backoffDelay(attempt));
+            }
+        }
     }
 
     /** Única función que habla con la API: cabeceras, errores HTTP y JSON. */
@@ -133,6 +181,15 @@ export class Flux {
             );
         }
     }
+}
+
+/**
+ * Exponential backoff with "full jitter": a random wait between 0 and 0.5 s · 2^attempt (max 8 s).
+ * The randomness stops many clients that failed together from all retrying at the same moment.
+ */
+function backoffDelay(attempt: number): number {
+    const ceiling = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** attempt);
+    return Math.random() * ceiling;
 }
 
 function tryParseJson(text: string): unknown {
