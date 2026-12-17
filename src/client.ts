@@ -119,6 +119,7 @@ export class Flux {
             throw createErrorFromResponse(
                 response.status,
                 `BFL API returned HTTP ${response.status}: ${text.slice(0, 200)}`,
+                tryParseJson(text),
             );
         }
 
@@ -131,6 +132,14 @@ export class Flux {
                 { httpStatus: response.status }
             );
         }
+    }
+}
+
+function tryParseJson(text: string): unknown {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return undefined;
     }
 }
 

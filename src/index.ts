@@ -9,6 +9,8 @@ export {
     FluxTimeoutError,
     FluxModerationError,
     FluxGenerationError,
+    FluxValidationError,
 } from "./errors.js";
+export type { FluxErrorCode, FluxValidationIssue } from "./errors.js";
 export type { FluxOptions, GenerateOptions } from "./client.js";
 export type * from "./types.js";

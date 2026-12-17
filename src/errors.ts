@@ -190,11 +190,36 @@ function readModerationReasons(details: ResultResponse["details"]): string[] {
     return Array.isArray(reasons) ? reasons.filter((r): r is string => typeof r === "string") : [];
 }
 
+/** One problem with the request, as the API reports it in a 422 response. */
+export interface FluxValidationIssue {
+    /** Where the problem is, e.g. ["body", "width"]. */
+    loc: (string | number)[];
+    /** Human-readable explanation from the API. */
+    msg: string;
+    /** Machine-readable kind of problem from the API. */
+    type: string;
+}
+
+/** HTTP 400/422: the request parameters are invalid. Not retryable: fix the parameters listed in `issues`. */
+export class FluxValidationError extends FluxError {
+    readonly issues: FluxValidationIssue[];
+
+    constructor(message: string, options: { httpStatus?: number; issues?: FluxValidationIssue[] } = {}) {
+        super(message, {
+            code: "validation_error",
+            retryable: false,
+            httpStatus: options.httpStatus,
+        });
+        this.issues = options.issues ?? [];
+    }
+}
+
 /**
  * Turns an HTTP error response from the BFL API into the matching error class.
+ * `body` is the parsed JSON body, if there was one.
  * Internal helper: not exported from index.ts.
  */
-export function createErrorFromResponse(httpStatus: number, message: string): FluxError {
+export function createErrorFromResponse(httpStatus: number, message: string, body?: unknown): FluxError {
     if (httpStatus === 401 || httpStatus === 403) {
         return new FluxAuthenticationError(message, { httpStatus });
     }
@@ -208,5 +233,21 @@ export function createErrorFromResponse(httpStatus: number, message: string): Fl
         return new FluxServerError(message, { httpStatus });
     }
     // Any other 4xx (400, 422...): the request itself is wrong.
-    return new FluxError(message, { code: "validation_error", httpStatus });
+    const issues = readValidationIssues(body);
+    const details = issues.map((i) => `${i.loc.join(".")}: ${i.msg}`).join("; ");
+    return new FluxValidationError(
+        details ? `Invalid request (HTTP ${httpStatus}): ${details}` : message,
+        { httpStatus, issues },
+    );
+}
+
+/** Reads `detail` from a 422 body: the API documents it as an array of { loc, msg, type }. */
+function readValidationIssues(body: unknown): FluxValidationIssue[] {
+    if (typeof body !== "object" || body === null || !("detail" in body) || !Array.isArray(body.detail)) {
+        return [];
+    }
+    return body.detail.filter(
+        (d): d is FluxValidationIssue =>
+            typeof d === "object" && d !== null && Array.isArray(d.loc) && typeof d.msg === "string",
+    );
 }
