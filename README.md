@@ -86,7 +86,7 @@ Each error also has a `code` string, so it can be handled after being serialised
 |---|---|---|---|---|
 | `FluxAuthenticationError` | `authentication_error` | No API key, or HTTP 401/403 | no | Check the key |
 | `FluxInsufficientCreditsError` | `insufficient_credits` | HTTP 402 | no | Add credits |
-| `FluxValidationError` | `validation_error` | HTTP 400/422 | no | Fix the parameters listed in `err.issues` |
+| `FluxValidationError` | `validation_error` | HTTP 400/422, or an invalid `model` name | no | Fix the parameters listed in `err.issues` |
 | `FluxRateLimitError` | `rate_limit_error` | HTTP 429 | yes | Retried for you; send fewer requests at once |
 | `FluxServerError` | `server_error` | HTTP 5xx, or a response that isn't JSON | yes | Usually temporary |
 | `FluxConnectionError` | `connection_error` | The request never got an answer (no internet, DNS...) | yes | Check the connection |

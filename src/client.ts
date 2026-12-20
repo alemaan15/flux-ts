@@ -17,9 +17,13 @@ import {
     FluxRateLimitError,
     FluxServerError,
     FluxTimeoutError,
+    FluxValidationError,
 } from "./errors.js";
 
 const BASE_URL = "https://api.bfl.ai/v1";
+
+/** Allowed model names: letters, numbers, "." and "-", e.g. "flux-2-flex". */
+const MODEL_NAME = /^[a-z0-9][a-z0-9.-]*$/i;
 
 /** Job statuses that mean "still working" (from the API reference). */
 const IN_PROGRESS: JobStatus[] = ["Pending", "Reasoning", "Generating"];
@@ -79,6 +83,14 @@ export class Flux {
             signal,
             ...params
         } = options;
+
+        // The model becomes part of the URL: only allow plain endpoint names like "flux-2-flex",
+        // so a value such as "../credits" can never reach another endpoint with your API key.
+        if (!MODEL_NAME.test(model)) {
+            throw new FluxValidationError(
+                `Invalid model name "${model}". Use the model's endpoint name, e.g. "flux-2-flex" (letters, numbers, "." and "-" only).`,
+            );
+        }
 
         if (signal?.aborted) {
             throw new FluxAbortError("generate() was aborted before the job was submitted.", {
@@ -205,10 +217,22 @@ export class Flux {
 
     /** The only place that talks to the API: headers, HTTP errors and JSON parsing. */
     private async request<T>(url: string, init: RequestInit): Promise<T> {
+        // The API key goes in a header on every request, so check where the request goes first.
+        // This also covers the polling URL, which comes from the API's response.
+        if (!isBflApiUrl(url)) {
+            throw new FluxError(
+                `Refusing to send your API key to ${url}: flux-ts only talks to https://*.bfl.ai.`,
+                { code: "server_error" },
+            );
+        }
+
         let response: Response;
         try {
             response = await fetch(url, {
                 ...init,
+                // fetch would follow a redirect and send the x-key header to the new location,
+                // even on another domain. Never follow one: the BFL API is not documented to redirect.
+                redirect: "manual",
                 headers: {
                     accept: "application/json",
                     "Content-Type": "application/json",
@@ -221,6 +245,14 @@ export class Flux {
             throw new FluxConnectionError(
                 `Could not reach the BFL API at ${url}. Check your internet connection.`,
                 { cause: err },
+            );
+        }
+
+        if (response.status >= 300 && response.status < 400) {
+            throw new FluxError(
+                `BFL API answered HTTP ${response.status} (a redirect) for ${url}. ` +
+                    "flux-ts does not follow redirects, so your API key is never sent anywhere else.",
+                { code: "server_error", httpStatus: response.status },
             );
         }
 
@@ -253,6 +285,17 @@ export class Flux {
             );
         }
     }
+}
+
+/** True only for https URLs on bfl.ai or its subdomains (api.bfl.ai, api.eu.bfl.ai...). */
+function isBflApiUrl(url: string): boolean {
+    let parsed: URL;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return false;
+    }
+    return parsed.protocol === "https:" && (parsed.hostname === "bfl.ai" || parsed.hostname.endsWith(".bfl.ai"));
 }
 
 /**

@@ -9,6 +9,7 @@ import {
     FluxRateLimitError,
     FluxServerError,
     FluxTimeoutError,
+    FluxValidationError,
 } from "../src/index.js";
 
 // The BFL API is always mocked here: these tests never spend credits.
@@ -241,5 +242,69 @@ describe("getCredits()", () => {
 
         expect(credits).toBe(1234.5);
         expect(calls(fetchMock)).toEqual(["GET https://api.bfl.ai/v1/credits"]);
+    });
+});
+
+describe("API key safety", () => {
+    it.each(["../credits", "flux-2-flex/../../credits", "//evil.example", "flux 2", ""])(
+        "rejects the model name %j before sending anything",
+        async (model) => {
+            const fetchMock = mockFetch({ body: SUBMIT });
+
+            await expect(new Flux({ apiKey: "k" }).generate({ prompt: "x", model })).rejects.toThrow(
+                FluxValidationError,
+            );
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(["flux-2-flex", "flux-kontext-pro", "flux-pro-1.1"])("accepts the model name %j", async (model) => {
+        mockFetch({ body: SUBMIT }, { body: READY });
+
+        await expect(new Flux({ apiKey: "k" }).generate({ prompt: "x", model })).resolves.toBeDefined();
+    });
+
+    it.each([
+        "https://evil.example/get_result?id=job-1",
+        "http://api.bfl.ai/v1/get_result?id=job-1",
+        "https://api.bfl.ai.evil.example/v1/get_result?id=job-1",
+        "https://evilbfl.ai/v1/get_result?id=job-1",
+        "https://api.bfl.ai@evil.example/v1/get_result?id=job-1",
+    ])("never sends the API key to the polling URL %s", async (pollingUrl) => {
+        const fetchMock = mockFetch({ body: { ...SUBMIT, polling_url: pollingUrl } }, { body: READY });
+
+        const error = await new Flux({ apiKey: "k" }).generate({ prompt: "x" }).catch((e) => e);
+
+        expect(error.message).toContain("Refusing to send your API key");
+        expect(error.retryable).toBe(false);
+        // Only the submit request to api.bfl.ai was made.
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("accepts regional polling URLs on bfl.ai", async () => {
+        const pollingUrl = "https://api.eu.bfl.ai/v1/get_result?id=job-1";
+        const fetchMock = mockFetch({ body: { ...SUBMIT, polling_url: pollingUrl } }, { body: READY });
+
+        await new Flux({ apiKey: "k" }).generate({ prompt: "x" });
+
+        expect(calls(fetchMock)[1]).toBe(`GET ${pollingUrl}`);
+    });
+
+    it("tells fetch not to follow redirects", async () => {
+        const fetchMock = mockFetch({ body: { credits: 1 } });
+
+        await new Flux({ apiKey: "k" }).getCredits();
+
+        expect(fetchMock.mock.calls[0]![1]!.redirect).toBe("manual");
+    });
+
+    it("throws instead of following a redirect, and does not retry it", async () => {
+        const fetchMock = mockFetch({ status: 302, body: {} });
+
+        const error = await new Flux({ apiKey: "k" }).getCredits().catch((e) => e);
+
+        expect(error.httpStatus).toBe(302);
+        expect(error.message).toContain("does not follow redirects");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
